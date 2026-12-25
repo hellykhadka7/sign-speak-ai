@@ -1,56 +1,65 @@
-import { motion, AnimatePresence } from 'framer-motion';
-
-interface GestureRecord {
-  gesture: string;
-  confidence: number;
-  timestamp: Date;
-}
+import { History } from 'lucide-react';
+import { GestureRecord } from '@/hooks/usePrediction';
+import { useSignSpeakTheme } from '@/theme/SignSpeakThemeProvider';
 
 interface GestureHistoryProps {
   history: GestureRecord[];
 }
 
 export const GestureHistory = ({ history }: GestureHistoryProps) => {
-  if (history.length === 0) {
-    return (
-      <div className="glass-card">
-        <h3 className="text-lg font-semibold mb-4">Recent Gestures</h3>
-        <p className="text-sm text-muted-foreground text-center py-8">
-          No gestures detected yet
-        </p>
-      </div>
-    );
-  }
+  const { tokens } = useSignSpeakTheme();
 
   return (
-    <div className="glass-card">
-      <h3 className="text-lg font-semibold mb-4">Recent Gestures</h3>
-      <div className="space-y-2 max-h-64 overflow-y-auto">
-        <AnimatePresence initial={false}>
-          {history.slice(0, 10).map((record, index) => (
-            <motion.div
-              key={record.timestamp.getTime()}
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 20 }}
-              transition={{ delay: index * 0.05 }}
-              className="flex items-center justify-between p-3 rounded-lg bg-secondary/50"
+    <section
+      aria-labelledby="session-history-heading"
+      className={`border ${tokens.borderStrong} ${tokens.surface}`}
+    >
+      <div
+        className={`px-4 py-2.5 border-b ${tokens.border} flex items-center justify-between gap-2`}
+      >
+        <div className="flex items-center gap-2">
+          <History className={`w-4 h-4 shrink-0 ${tokens.accentText}`} aria-hidden="true" />
+          <h2 id="session-history-heading" className="text-sm font-semibold">
+            Recent Detections
+          </h2>
+        </div>
+        <span className={`ss-font-mono ss-tabular text-xs ${tokens.textDim}`}>
+          {history.length} / 50
+        </span>
+      </div>
+
+      {history.length === 0 ? (
+        <div className="p-4 text-xs leading-relaxed">
+          <p className={tokens.textDim}>
+            Stabilized detections (2+ consecutive frames with confidence above 50%) appear here.
+          </p>
+        </div>
+      ) : (
+        <ul className={`divide-y ${tokens.divideBorder} max-h-60 overflow-y-auto`}>
+          {history.slice(0, 10).map((record) => (
+            <li
+              key={record.id}
+              className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
             >
-              <div className="flex items-center gap-3">
-                <span className="w-10 h-10 flex items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-xl">
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className={`min-w-[34px] px-2 py-1 border text-center ss-font-display font-semibold text-sm ${tokens.borderStrong} ${tokens.raised} ${tokens.accentText}`}
+                >
                   {record.gesture}
                 </span>
-                <span className="text-sm text-muted-foreground">
+                <span className={`ss-font-mono ss-tabular ${tokens.textDim}`}>
                   {record.timestamp.toLocaleTimeString()}
                 </span>
               </div>
-              <span className="text-sm font-mono font-medium">
-                {Math.round(record.confidence * 100)}%
+              <span className="ss-font-mono ss-tabular font-medium shrink-0">
+                {typeof record.confidence === 'number'
+                  ? `${Math.round(record.confidence * 100)}%`
+                  : '--'}
               </span>
-            </motion.div>
+            </li>
           ))}
-        </AnimatePresence>
-      </div>
-    </div>
+        </ul>
+      )}
+    </section>
   );
 };
