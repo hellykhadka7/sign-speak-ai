@@ -1,126 +1,166 @@
-import { motion, AnimatePresence } from 'framer-motion';
-import { Hand, AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Hand } from 'lucide-react';
+import { BackendStatus } from '@/hooks/usePrediction';
+import { useSignSpeakTheme } from '@/theme/SignSpeakThemeProvider';
 
 interface PredictionDisplayProps {
   gesture: string | null;
   confidence: number | null;
-  isConnected: boolean;
+  backendStatus: BackendStatus;
+  isCapturing: boolean;
   isLoading: boolean;
+  error: string | null;
 }
 
 export const PredictionDisplay = ({
   gesture,
   confidence,
-  isConnected,
+  backendStatus,
+  isCapturing,
   isLoading,
+  error,
 }: PredictionDisplayProps) => {
-  const hasValidPrediction = gesture && gesture !== 'None' && confidence !== null;
-  const confidencePercent = confidence ? Math.round(confidence * 100) : 0;
+  const { isDark, tokens } = useSignSpeakTheme();
+
+  const hasValidGesture = Boolean(gesture && gesture !== 'None');
+  const hasConfidence = hasValidGesture && typeof confidence === 'number';
+  const confidencePercent = hasConfidence ? Math.round(confidence * 100) : null;
+  const isLowConfidence = confidencePercent !== null && confidencePercent < 70;
+
+  const stateTag = error
+    ? 'Error'
+    : isCapturing && isLoading
+    ? 'Processing'
+    : isCapturing
+    ? 'Live Input'
+    : 'Idle';
 
   return (
-    <div className="space-y-6">
-      {/* Connection Status */}
-      <div className="flex items-center gap-3 glass-card">
-        <div className={`status-indicator ${isConnected ? 'connected' : 'disconnected'}`} />
-        <span className="text-sm font-medium">
-          {isConnected ? 'Connected to Backend' : 'Backend Disconnected'}
+    <section
+      aria-labelledby="prediction-heading"
+      className={`border ${tokens.borderStrong} ${tokens.surface}`}
+    >
+      <div
+        className={`px-4 py-2.5 border-b ${tokens.border} flex items-center justify-between gap-2`}
+      >
+        <h2 id="prediction-heading" className="text-sm font-semibold">
+          Current Prediction
+        </h2>
+        <span
+          className={`text-xs font-medium px-2 py-0.5 border ${
+            error
+              ? isDark
+                ? 'border-[#F87171]/60 text-[#FCA5A5]'
+                : 'border-[#DC2626]/50 text-[#B91C1C]'
+              : isCapturing
+              ? `${tokens.accentBorder} ${tokens.accentText}`
+              : `${tokens.borderStrong} ${tokens.textDim}`
+          }`}
+        >
+          {stateTag}
         </span>
       </div>
 
-      {/* Main Prediction Display */}
-      <motion.div 
-        layout
-        className={`prediction-display ${!hasValidPrediction ? 'opacity-70' : ''}`}
-        style={{
-          background: hasValidPrediction 
-            ? 'var(--gradient-primary)' 
-            : 'hsl(var(--muted))'
-        }}
-      >
-        <AnimatePresence mode="wait">
-          {isLoading ? (
-            <motion.div
-              key="loading"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex flex-col items-center py-4"
-            >
-              <motion.div
-                animate={{ rotate: 360 }}
-                transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-                className="w-12 h-12 border-4 border-primary-foreground/30 border-t-primary-foreground rounded-full"
-              />
-              <p className="mt-4 text-primary-foreground/80">Processing...</p>
-            </motion.div>
-          ) : hasValidPrediction ? (
-            <motion.div
-              key={gesture}
-              initial={{ scale: 0.5, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.5, opacity: 0 }}
-              transition={{ type: "spring", stiffness: 500, damping: 30 }}
-              className="flex flex-col items-center"
-            >
-              <span className="gesture-letter">{gesture}</span>
-              <span className="text-lg text-primary-foreground/90 mt-2">
-                Detected Gesture
-              </span>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="no-hand"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="flex flex-col items-center py-4 text-foreground"
-            >
-              <Hand className="w-16 h-16 text-muted-foreground mb-2" />
-              <span className="text-xl font-semibold text-muted-foreground">
-                No Hand Detected
-              </span>
-              <span className="text-sm text-muted-foreground mt-1">
-                Show your hand to the camera
-              </span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.div>
-
-      {/* Confidence Bar */}
-      <div className="glass-card">
-        <div className="flex justify-between items-center mb-3">
-          <span className="text-sm font-medium text-muted-foreground">Confidence</span>
-          <span className="text-lg font-bold font-mono">
-            {hasValidPrediction ? `${confidencePercent}%` : '--'}
-          </span>
-        </div>
-        <div className="confidence-bar">
-          <motion.div
-            className="confidence-fill"
-            initial={{ width: 0 }}
-            animate={{ width: `${hasValidPrediction ? confidencePercent : 0}%` }}
-            transition={{ type: "spring", stiffness: 100, damping: 20 }}
-          />
-        </div>
-      </div>
-
-      {/* Warning for low confidence */}
-      <AnimatePresence>
-        {hasValidPrediction && confidencePercent < 70 && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="flex items-center gap-3 p-4 rounded-xl bg-warning/10 border border-warning/30"
+      <div className="p-4 sm:p-5 space-y-4">
+        {/* Error state when inference fails */}
+        {error && (
+          <div
+            role="alert"
+            className={`p-3 border text-xs leading-relaxed flex items-start gap-2 ${
+              isDark
+                ? 'border-[#F87171]/50 bg-[#F87171]/10 text-[#FECACA]'
+                : 'border-[#DC2626]/40 bg-[#FEF2F2] text-[#991B1B]'
+            }`}
           >
-            <AlertTriangle className="w-5 h-5 text-warning" />
-            <span className="text-sm text-warning">
-              Low confidence - try adjusting hand position
-            </span>
-          </motion.div>
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
         )}
-      </AnimatePresence>
-    </div>
+
+        {/* Dominant Gesture Readout */}
+        <div
+          className={`min-h-[124px] p-4 border flex flex-col items-center justify-center text-center ${
+            hasValidGesture && isCapturing
+              ? `${tokens.accentBorder} ${tokens.raised}`
+              : `${tokens.border} ${tokens.raised}`
+          }`}
+        >
+          {hasValidGesture ? (
+            <>
+              <span
+                className={`ss-font-display font-semibold tracking-tight leading-none ${
+                  gesture && gesture.length > 2 ? 'text-2xl sm:text-3xl' : 'text-5xl sm:text-6xl'
+                } ${tokens.accentText}`}
+              >
+                {gesture}
+              </span>
+              <span className={`text-xs mt-2 ${tokens.textMuted}`}>
+                {isCapturing ? 'Live API prediction' : 'Last predicted gesture'}
+              </span>
+            </>
+          ) : isCapturing && isLoading ? (
+            <>
+              <span className="text-sm font-medium">Analyzing frame…</span>
+              <span className={`text-xs mt-1 ${tokens.textDim}`}>
+                Waiting for response from /predict
+              </span>
+            </>
+          ) : isCapturing ? (
+            <>
+              <Hand className={`w-7 h-7 mb-2 ${tokens.textDim}`} aria-hidden="true" />
+              <span className="text-sm font-semibold">No hand detected</span>
+              <span className={`text-xs mt-1 ${tokens.textDim}`}>
+                Position one hand clearly inside the frame.
+              </span>
+            </>
+          ) : (
+            <>
+              <span className={`text-sm font-semibold ${tokens.textMuted}`}>
+                Recognition paused
+              </span>
+              <span className={`text-xs mt-1 ${tokens.textDim}`}>
+                {backendStatus !== 'connected'
+                  ? 'Connect the inference backend to classify live frames.'
+                  : 'Start recognition when your camera is ready.'}
+              </span>
+            </>
+          )}
+        </div>
+
+        {/* Confidence Readout (strictly API-supplied; never fabricated) */}
+        <div className="space-y-2">
+          <div className="flex items-baseline justify-between gap-2 text-xs">
+            <span className={tokens.textMuted}>Confidence</span>
+            <span className="ss-font-mono ss-tabular text-sm font-semibold">
+              {confidencePercent !== null ? `${confidencePercent}%` : '--'}
+            </span>
+          </div>
+          <div className={`h-2 w-full border ${tokens.border} ${tokens.raised} overflow-hidden`}>
+            <div
+              className={`h-full transition-[width] duration-150 motion-reduce:transition-none ${tokens.accentBg}`}
+              style={{ width: `${confidencePercent ?? 0}%` }}
+            />
+          </div>
+          {!hasValidGesture && (
+            <p className={`text-[11px] ${tokens.textDim}`}>
+              Model confidence appears only when returned by <code className="ss-font-mono">/predict</code>.
+            </p>
+          )}
+        </div>
+
+        {/* Low confidence guidance */}
+        {isCapturing && isLowConfidence && (
+          <div
+            className={`p-3 border text-xs flex items-start gap-2 ${
+              isDark
+                ? 'border-[#FBBF24]/50 bg-[#FBBF24]/10 text-[#FDE68A]'
+                : 'border-[#D97706]/50 bg-[#FEF3C7] text-[#92400E]'
+            }`}
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>Low confidence — adjust lighting, distance, or hand orientation.</span>
+          </div>
+        )}
+      </div>
+    </section>
   );
 };
