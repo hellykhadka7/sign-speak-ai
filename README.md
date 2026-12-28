@@ -12,10 +12,15 @@ SignSpeak classifies 28 trained hand gesture labels using MediaPipe landmarks, g
 | :---: | :---: | :---: | :---: | :---: |
 | A–Z + 2 signs | Geometric dataset | Per detected hand | Angles + distances | Random Forest |
 
-![SignSpeak recognition workspace in dark mode](docs/screenshots/dashboard-dark.png)
+## Interface Previews
 
-More interface previews: [Landing page — dark](docs/screenshots/landing-dark.png) · [Landing page — light](docs/screenshots/landing-light.png) · [Recognition workspace — light](docs/screenshots/dashboard-light.png)
+| Landing Page — Dark | Recognition Workspace — Dark |
+|---|---|
+| ![Landing Dark](docs/screenshots/landing-dark.png) | ![Dashboard Dark](docs/screenshots/dashboard-dark.png) |
 
+| Landing Page — Light | Recognition Workspace — Light |
+|---|---|
+| ![Landing Light](docs/screenshots/landing-light.png) | ![Dashboard Light](docs/screenshots/dashboard-light.png) |
 ## Overview
 
 Rather than classifying raw pixels directly, SignSpeak separates landmark detection from gesture classification. It uses joint angles and normalized distances to create a compact, inspectable representation of hand geometry.
