@@ -1,225 +1,282 @@
 # SignSpeak
 
-Real-time American Sign Language (ASL) hand gesture recognition powered by MediaPipe hand landmark tracking, geometric feature engineering, and a custom-trained Random Forest classifier, served through a FastAPI backend and a React + TypeScript interface.
+**Real-time ASL hand gesture recognition using computer vision and classical machine learning.**
 
-**Live Frontend Deployment:** [https://signspeak-realtime.vercel.app/](https://signspeak-realtime.vercel.app/)  
-*(Note: Live camera classification requires a reachable FastAPI inference backend—run locally at `http://localhost:8000` or point `VITE_BACKEND_URL` to a hosted HTTPS backend.)*
+SignSpeak classifies 28 trained hand gesture labels using MediaPipe landmarks, geometric feature engineering and a custom-trained Random Forest. FastAPI serves predictions to a React and TypeScript webcam workspace.
 
----
+[Live website](https://signspeak-realtime.vercel.app/) · [Recognition workspace](https://signspeak-realtime.vercel.app/app) · [Getting started](#getting-started) · [Model and evaluation](#model-and-evaluation)
 
-## Overview & Motivation
+> **Live demo:** The frontend is deployed on Vercel. Webcam recognition currently requires the FastAPI backend to be running locally or at a reachable hosted endpoint. Follow the [local setup](#getting-started) to try the complete system.
 
-SignSpeak explores interpretable computer vision for static ASL hand pose classification. Rather than feeding raw webcam RGB pixels directly into an opaque vision classifier, SignSpeak extracts 21 three-dimensional hand landmarks with MediaPipe, computes a 35-dimensional geometric representation (15 joint angles and 20 palm-normalized distances), and classifies each frame using a 400-tree `RandomForestClassifier`.
+| 28 classes | 4,093 samples | 21 landmarks | 35 features | 400 trees |
+| :---: | :---: | :---: | :---: | :---: |
+| A–Z + 2 signs | Geometric dataset | Per detected hand | Angles + distances | Random Forest |
 
-The application is split into two unified surfaces in both dark and light themes:
+![SignSpeak recognition workspace in dark mode](docs/screenshots/dashboard-dark.png)
 
-1. **Product Overview (`/`):** Explains the 35-feature recognition pipeline, includes an interactive 21-point MediaPipe preset landmark visualiser, provides a filterable 28-class gesture library, and documents the FastAPI inference contract.
-2. **Recognition Workspace (`/app`):** Provides an explicit opt-in webcam preview (`Enable Camera`), live backend health monitoring, Start/Stop recognition controls, current gesture prediction and API confidence readout, accumulated label output (`Space`, `Backspace`, `Copy`, `Clear`), session detection history, and a collapsible 28-class gesture reference drawer.
+More interface previews: [Landing page — dark](docs/screenshots/landing-dark.png) · [Landing page — light](docs/screenshots/landing-light.png) · [Recognition workspace — light](docs/screenshots/dashboard-light.png)
 
----
+## Overview
 
-## Interface Previews
+Rather than classifying raw pixels directly, SignSpeak separates landmark detection from gesture classification. It uses joint angles and normalized distances to create a compact, inspectable representation of hand geometry.
 
-| Landing Page (Dark) | Recognition Workspace (Dark) |
-|---|---|
-| ![SignSpeak Landing Page Dark](docs/screenshots/landing-dark.png) | ![SignSpeak Recognition Workspace Dark](docs/screenshots/dashboard-dark.png) |
+**Scope:** Single-hand, frame-by-frame classification of isolated gesture labels — not continuous ASL translation.
 
-| Landing Page (Light) | Recognition Workspace (Light) |
-|---|---|
-| ![SignSpeak Landing Page Light](docs/screenshots/landing-light.png) | ![SignSpeak Recognition Workspace Light](docs/screenshots/dashboard-light.png) |
+## Features
 
----
+- **Webcam recognition:** Explicit camera opt-in, mirrored preview, start/stop, gesture confidence and session history.
+- **Gesture library:** All 28 class labels with interactive hand landmark diagrams.
+- **Text output:** Accumulate detected labels, insert spaces, backspace, copy and clear.
+- **Inference controls:** Backend health checks, automatic pause on disconnection, adjustable capture intervals (200–2000 ms) and non-overlapping prediction requests.
+- **Accessible interface:** Responsive dark/light themes, keyboard navigation and reduced-motion support.
+- **ML workflow:** Included dataset, training scripts, pre-trained model and pinned inference dependencies.
 
-## Core Features
-
-- **Explicit Camera Privacy:** `/app` does not request camera access on route entry. Users click **Enable Camera** for a local mirrored browser preview; JPEG frames are transmitted to `/predict` only while recognition is actively running against a connected backend.
-- **Hardened Inference Lifecycle:** Guards against disconnected polling, prevents overlapping `/predict` requests, cancels stale requests on stop/unmount via `AbortController`, and pauses capture automatically if the backend disconnects.
-- **Interactive 21-Point Landmark Diagrams:** Custom SVG landmark visualiser with optional bounding box, normalized distance rays, landmark indices, and articulation breakdowns across all 28 classes.
-- **Session Controls & Text Output:** Adjustable capture interval (`200–2000 ms`), configurable backend URL, 2-frame (>50% confidence) session history stabilization, and label accumulation with **Space**, **Backspace**, **Copy**, and **Clear**.
-- **Accessible Dual-Theme UI:** Dark (`#0A0B0D` / `#00E5FF`) and light (`#FAFBFC` / `#007A87`) themes persisted via `localStorage`, full keyboard navigation, visible focus rings, polite `aria-live` state announcements, and `prefers-reduced-motion` support.
-
----
-
-## Recognition Pipeline & Architecture
+## How it works
 
 ```text
-Webcam (Browser)
-  │  explicit opt-in; captured every 200–2000 ms while active
-  ▼
-POST /predict  { "image": "<base64-jpeg>" }
-  │
-  ▼
-MediaPipe Hands (max_num_hands=1, static_image_mode=True)
-  │  21 3D landmarks (x, y, z)
-  ▼
-Geometric Feature Extraction (35-D vector)
-  ├── 15 inter-joint flexion angles (degrees)
-  └── 20 Euclidean distances from wrist landmark 0 (max-normalized)
-  │
-  ▼
-400-Tree RandomForestClassifier (scikit-learn 1.7.2, Joblib)
-  │
-  ▼
-JSON Response  { "gesture": "<label|None>", "confidence": <0..1> }
+Browser webcam
+      │  JPEG frame (only during active recognition)
+      ▼
+FastAPI · POST /predict
+      │
+      ▼
+MediaPipe Hands
+      │  21 landmarks × (x, y, z)
+      ▼
+Geometric feature extraction
+      ├─ 15 inter-joint angles
+      └─ 20 normalized wrist-to-landmark distances
+      │  35 numerical features
+      ▼
+Random Forest classifier · 400 trees
+      │
+      ▼
+Predicted gesture + model confidence
+      │
+      ▼
+Recognition workspace · text output · detection history
 ```
 
-### Verified Model & Dataset Specifications
+The feature extractor computes 15 joint angles and 20 normalized Euclidean distances from the wrist (landmark 0). For session history, the frontend uses at least two consecutive matching predictions above 50% confidence to reduce transient detections.
+
+## Model and evaluation
 
 | Specification | Value |
-|---|---|
-| Trained classes | **28** (`A–Z`, `THANK YOU`, `I LOVE YOU`) |
-| Dataset samples | **4,093** structured geometric feature rows (`backend/data/gestures.csv`) |
-| Hand landmarks | **21** 3D coordinates (MediaPipe Hands, single-hand mode) |
-| Feature vector | **35** numerical features (`15` joint angles + `20` normalized distances) |
-| Classifier | `RandomForestClassifier` (`n_estimators=400`, `max_depth=18`, `min_samples_leaf=2`, `class_weight="balanced"`) |
-| Train/test split | `80:20`, stratified (`random_state=42`) |
-| Serialization | Joblib (`backend/gesture_model.pkl`, serialized with `scikit-learn==1.7.2`) |
-| Frontend stabilization | Optional 2+ consecutive frame match (>50% confidence) for session history log |
+| --- | --- |
+| Supported class labels | A–Z, THANK YOU, I LOVE YOU |
+| Number of classes | 28 |
+| Dataset | 4,093 labeled geometric feature samples |
+| Input features | 35 (15 angles + 20 normalized distances) |
+| Algorithm | scikit-learn Random Forest classifier |
+| Number of estimators | 400 |
+| Maximum tree depth | 18 |
+| Minimum samples per leaf | 2 |
+| Class weighting | `balanced` |
+| Evaluation split | 80:20 stratified train/test split |
+| Random seed | 42 |
+| Serialized model | [gesture_model.pkl](backend/gesture_model.pkl) (Joblib, scikit-learn 1.7.2) |
+| Feature dataset | [gestures.csv](backend/data/gestures.csv) |
 
----
+### Evaluation result: 99.88% holdout accuracy
 
-## Technology Stack
+The training script reported **99.88% test accuracy** on an 80:20 stratified split of the custom dataset.
 
-- **Frontend (`frontend/`):** React 18, TypeScript, Vite 5, Tailwind CSS, Lucide Icons, Vitest + Testing Library
-- **Backend (`backend/`):** Python 3.10.11, FastAPI `0.111.0`, Uvicorn `0.29.0`, Pydantic `2.7.1`
-- **Computer Vision & ML:** MediaPipe `0.10.21`, OpenCV (`opencv-contrib-python==4.11.0.86`), NumPy `1.26.4`, Pandas `2.3.3`, scikit-learn `1.7.2`, SciPy `1.15.3`, Joblib `1.5.3`
+This controlled result is not an independently validated cross-user or real-world benchmark. Live webcam testing revealed confusion between similar gestures and variable confidence. The displayed confidence is a classifier-estimated probability, not a guarantee of correctness.
 
----
+## Technology stack
 
-## Local Setup & Running
+| Layer | Technologies |
+| --- | --- |
+| Computer vision | MediaPipe Hands, OpenCV |
+| Feature engineering and ML | Python, NumPy, Pandas, SciPy, scikit-learn, Joblib |
+| Backend | FastAPI, Uvicorn, Pydantic |
+| Frontend | React 18, TypeScript, Vite 5, Tailwind CSS, Lucide |
+| Testing | Vitest, Testing Library |
+| Frontend deployment | Vercel |
+
+## Getting started
 
 ### Prerequisites
-- **Node.js** (18+ recommended) and **npm**
-- **Python 3.10** (e.g., `Python 3.10.11` — required for the pinned `mediapipe==0.10.21` + `scikit-learn==1.7.2` + `numpy==1.26.4` runtime)
 
-### 0. Clone the Repository
+- Git
+- Node.js and npm (Node.js 24.x is used by the production deployment)
+- Python 3.10 (Python 3.10.11 is the verified local inference environment)
+- A webcam and a browser with camera support
+
+The model is already included. No model training is required to run the application.
+
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/hellykhadka7/sign-speak-ai.git
 cd sign-speak-ai
 ```
 
-### 1. Start the Backend API (`backend/`)
+### 2. Start the backend
 
-**Windows (PowerShell):**
+Open a terminal in the repository root.
+
+**Windows (PowerShell)**
+
 ```powershell
 cd backend
 py -3.10 -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn main:app --host 127.0.0.1 --port 8000
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-**macOS / Linux:**
+**macOS / Linux**
+
 ```bash
 cd backend
 python3.10 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app --host 127.0.0.1 --port 8000
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-*(Note: Loopback binding `127.0.0.1` keeps the local camera inference service accessible only on your machine. Pass `--host 0.0.0.0` only when LAN access is explicitly required. Do not install `opencv-python` alongside `opencv-contrib-python`.)*
+The runtime was verified on Windows with Python 3.10.11; package availability may vary on other platforms.
 
-### 2. Start the Frontend (`frontend/`)
+Confirm that [http://localhost:8000/health](http://localhost:8000/health) returns:
+
+```json
+{"status": "healthy"}
+```
+
+Keep the backend terminal running.
+
+> The server binds to the local machine only. Use the [pinned requirements](backend/requirements.txt): avoid installing both OpenCV variants or upgrading scikit-learn independently of the serialized model.
+
+### 3. Start the frontend
+
+Open a **second terminal** in the repository root.
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Or build and preview the production bundle:
-```bash
-cd frontend
-npm run build
-npm run preview
+Open the URL printed by Vite and navigate to `/app`. Once the backend is connected:
+
+1. Click **Enable Camera** and grant webcam permission.
+2. Click **Start Recognition** and present a supported hand gesture.
+3. View predictions, confidence and detected text. Stop recognition when finished.
+
+### Backend configuration
+
+The default backend address is `http://localhost:8000`. To use a different endpoint, copy [`frontend/.env.example`](frontend/.env.example) to `frontend/.env` and configure:
+
+```dotenv
+VITE_BACKEND_URL=http://localhost:8000
 ```
 
-### Environment Variables
+The backend URL can also be changed at runtime under **Advanced Settings → Backend URL** in the workspace.
 
-Create `frontend/.env` from `frontend/.env.example` if pointing to a non-default backend:
+Use a reachable HTTPS backend for public inference. Rebuild after changing the Vite environment variable. A public frontend connecting to localhost may require local network access permission.
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `VITE_BACKEND_URL` | `http://localhost:8000` | Default FastAPI base URL used by `/app` (can also be changed at runtime inside **Advanced Settings → Backend URL**) |
+## API reference
 
----
+Local base URL: `http://localhost:8000`
 
-## API Reference
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| GET | `/health` | Backend availability check |
+| POST | `/predict` | Classify a base64-encoded webcam frame |
 
-### `GET /health`
-Returns server readiness.
+**Prediction request**
+
 ```json
-{ "status": "healthy" }
+{
+  "image": "<base64-encoded-jpeg>"
+}
 ```
 
-### `POST /predict`
-Accepts a base64-encoded JPEG frame and returns the top predicted gesture class and probability.
+**Example response — hand detected**
 
-**Request:**
 ```json
-{ "image": "<base64-encoded-jpeg>" }
+{
+  "gesture": "I LOVE YOU",
+  "confidence": 0.96
+}
 ```
 
-**Response (hand detected):**
+**Response — no hand detected**
+
 ```json
-{ "gesture": "I LOVE YOU", "confidence": 0.96 }
+{
+  "gesture": "None",
+  "confidence": 0.0
+}
 ```
 
-**Response (no hand detected):**
-```json
-{ "gesture": "None", "confidence": 0.0 }
-```
+Confidence ranges from 0 to 1. The hand-detected example is illustrative.
 
----
-
-## Project Structure
+## Repository structure
 
 ```text
 sign-speak-ai/
-├── frontend/                  # React + Vite + TypeScript client
+├── frontend/                     # React, TypeScript and Vite application
 │   ├── src/
-│   │   ├── components/        # Workspace panels & modular landing components
-│   │   ├── data/              # 28-class ASL landmark catalog & specifications
-│   │   ├── hooks/             # Webcam stream & prediction lifecycle hooks
-│   │   ├── pages/             # Landing (/), Dashboard (/app), NotFound (*)
-│   │   ├── styles/            # SignSpeak typography & architectural grid tokens
-│   │   ├── test/              # Vitest lifecycle & text-control regression tests
-│   │   └── theme/             # Shared dark/light theme provider
-│   ├── index.html
+│   │   ├── components/           # Interface components
+│   │   ├── data/                 # Gesture reference and landmark catalog
+│   │   ├── hooks/                # Webcam and recognition lifecycle
+│   │   ├── pages/                # Landing, recognition workspace, not found
+│   │   ├── styles/               # Shared design styles
+│   │   ├── test/                 # Automated frontend tests
+│   │   └── theme/                # Dark/light theme support
+│   ├── .env.example
 │   ├── package.json
-│   └── vercel.json            # SPA fallback rewrite when Root Directory = frontend
-├── backend/                   # FastAPI inference service & model artifacts
+│   ├── package-lock.json
+│   └── vercel.json
+├── backend/
 │   ├── data/
-│   │   ├── gestures.csv       # 4,093 anonymized geometric feature samples
-│   │   └── check_csv.py       # Dataset verification helper
-│   ├── main.py                # FastAPI /health & /predict service
-│   ├── gesture_model.pkl      # Pre-trained 400-tree RandomForestClassifier
-│   ├── requirements.txt       # Verified Python 3.10.11 inference dependencies
-│   ├── requirements-training.txt
-│   ├── collect_data.py        # Landmark dataset collection script
-│   ├── train_model.py         # Model training & evaluation script
-│   └── realtime_predict.py    # Standalone OpenCV local preview script
-├── docs/screenshots/          # Representative dark/light desktop UI captures
+│   │   ├── gestures.csv          # Labeled geometric features
+│   │   └── check_csv.py          # Dataset verification
+│   ├── main.py                   # FastAPI inference service
+│   ├── gesture_model.pkl         # Pre-trained Random Forest
+│   ├── collect_data.py           # Dataset collection
+│   ├── train_model.py            # Training and evaluation
+│   ├── realtime_predict.py       # Standalone OpenCV recognition
+│   ├── requirements.txt          # Inference dependencies
+│   └── requirements-training.txt # Training dependencies
+├── docs/screenshots/
 ├── .gitignore
-├── vercel.json                # Root-level Vercel build & SPA rewrite config
+├── vercel.json
 └── README.md
 ```
 
----
+### Training and development
 
-## Evaluation & Known Limitations
+The collection, training and standalone prediction scripts are included under `backend/`. Review [the training dependencies](backend/requirements-training.txt) and preserve the existing model before retraining.
 
-- **Controlled Holdout Benchmark:** Running `backend/train_model.py` (`80:20` stratified split of the 4,093-sample dataset) reported **`99.88%`** holdout test accuracy. Because samples originate from the same custom dataset split, this figure represents a controlled holdout result—not an independently validated cross-user real-world benchmark.
-- **Similar Gestures & Confidence Variance:** In live webcam testing, geometrically similar hand poses (such as compact fingerspelled shapes) can occasionally be confused or emit lower confidence scores depending on lighting, background clutter, camera angle, and distance.
-- **Single-Hand Frame Classification:** `backend/main.py` initializes MediaPipe with `max_num_hands=1` and `static_image_mode=True`, performing single-hand pose classification frame by frame.
-- **Dynamic Sign Scope:** `J`, `Z`, and `THANK YOU` exist among the 28 trained classes via static frame features, but genuine temporal motion-trajectory tracking is not implemented in `backend/main.py`.
-- **No Full Sentence Translation:** The **Detected Text Output** panel appends sequential character/word labels for manual editing (`Space`, `Backspace`, `Copy`, `Clear`) and does not provide continuous ASL grammar or sentence translation.
+To run frontend checks, use the following commands from `frontend/` after installing dependencies:
 
----
+```bash
+npx tsc --noEmit
+npm run lint
+npm run test
+npm run build
+```
 
-## Attribution
+Use `npm run preview` to serve the production build locally.
 
-- Original repository & model author: [hellykhadka7/sign-speak-ai](https://github.com/hellykhadka7/sign-speak-ai)
-- Core open-source libraries: React, TypeScript, Vite, Tailwind CSS, FastAPI, Uvicorn, Google MediaPipe Hands, OpenCV, scikit-learn, SciPy, Pandas, Joblib, and Lucide.
+## Privacy and limitations
+
+- **Camera privacy:** Frames are sent to the configured backend only during active recognition, not while the local preview is paused.
+- **Static classification:** One hand is processed per frame. J, Z and THANK YOU are trained labels, but their motion trajectories are not modeled.
+- **Generalization:** Results vary with hand orientation, lighting, background, camera distance and similarity between poses.
+- **Language scope:** Text output accumulates labels; it does not interpret ASL grammar, facial expressions, body language or continuous signed sentences.
+
+## Potential improvements
+
+- More diverse training data and evaluation on unseen users and sessions.
+- Better discrimination of similar poses and confidence calibration.
+- Temporal gesture recognition and multi-hand support.
+- A publicly accessible inference backend.
+
+## Author and acknowledgements
+
+**Gaurab Khadka** · [GitHub](https://github.com/hellykhadka7)
+
+Built with open-source tools including [MediaPipe](https://github.com/google-ai-edge/mediapipe), [OpenCV](https://opencv.org/), [scikit-learn](https://scikit-learn.org/), [FastAPI](https://fastapi.tiangolo.com/) and [React](https://react.dev/).
